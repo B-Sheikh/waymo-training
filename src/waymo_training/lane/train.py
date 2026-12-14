@@ -32,6 +32,27 @@ def build_model(cfg: Config) -> tf.keras.Model:
     return MODELS.build(cfg.lane.model.name, input_shape=(h, w, 3), **params)
 
 
+def build_strategy(mode: str):
+    """Return the distribution strategy selected for lane model training."""
+    if mode == "default":
+        return tf.distribute.get_strategy()
+    if mode != "tpu":
+        raise ValueError(f"Unsupported lane.strategy {mode!r}; choose 'default' or 'tpu'.")
+
+    try:
+        resolver = tf.distribute.cluster_resolver.TPUClusterResolver(tpu="")
+        tf.config.experimental_connect_to_cluster(resolver)
+        tf.tpu.experimental.initialize_tpu_system(resolver)
+        strategy = tf.distribute.TPUStrategy(resolver)
+    except Exception as exc:
+        raise RuntimeError(
+            "TPU strategy was requested, but TensorFlow could not initialize a TPU. "
+            "Run this on a Cloud TPU VM with a matching TensorFlow TPU runtime image."
+        ) from exc
+    log.info("Initialized TPU strategy with %d replicas", strategy.num_replicas_in_sync)
+    return strategy
+
+
 def latest_model_path(cfg: Config) -> Path:
     runs = cfg.path("paths.lane_runs_dir")
     latest = runs / "latest.json"
@@ -46,6 +67,7 @@ def latest_model_path(cfg: Config) -> Path:
 def train_lane(cfg: Config) -> Path:
     t = cfg.lane.train
     tf.keras.utils.set_random_seed(int(cfg.project.seed))
+    strategy = build_strategy(str(cfg.lane.get("strategy", "default")))
     if t.mixed_precision:
         tf.keras.mixed_precision.set_global_policy("mixed_float16")
         log.info("Mixed precision enabled")
@@ -54,27 +76,28 @@ def train_lane(cfg: Config) -> Path:
     val_ds, n_val = build_dataset(cfg, "val", training=False)
     log.info("Lane data: %d train / %d val images", n_train, n_val)
 
-    model = build_model(cfg)
     steps = math.ceil(n_train / int(cfg.lane.data.batch_size))
     total_steps = steps * int(t.epochs)
 
-    sched_params = cfg.lane.scheduler.get("params")
-    lr = SCHEDULERS.build(
-        cfg.lane.scheduler.name,
-        lr=float(cfg.lane.optimizer.lr),
-        total_steps=total_steps,
-        **(sched_params.to_dict() if sched_params else {}),
-    )
-    opt_params = cfg.lane.optimizer.get("params")
-    optimizer = OPTIMIZERS.build(
-        cfg.lane.optimizer.name,
-        learning_rate=lr,
-        weight_decay=float(cfg.lane.optimizer.get("weight_decay", 0.0) or 0.0),
-        **(opt_params.to_dict() if opt_params else {}),
-    )
-    loss_params = cfg.lane.loss.get("params")
-    loss = LOSSES.build(cfg.lane.loss.name, **(loss_params.to_dict() if loss_params else {}))
-    model.compile(optimizer=optimizer, loss=loss, metrics=make_metrics(float(t.threshold)))
+    with strategy.scope():
+        model = build_model(cfg)
+        sched_params = cfg.lane.scheduler.get("params")
+        lr = SCHEDULERS.build(
+            cfg.lane.scheduler.name,
+            lr=float(cfg.lane.optimizer.lr),
+            total_steps=total_steps,
+            **(sched_params.to_dict() if sched_params else {}),
+        )
+        opt_params = cfg.lane.optimizer.get("params")
+        optimizer = OPTIMIZERS.build(
+            cfg.lane.optimizer.name,
+            learning_rate=lr,
+            weight_decay=float(cfg.lane.optimizer.get("weight_decay", 0.0) or 0.0),
+            **(opt_params.to_dict() if opt_params else {}),
+        )
+        loss_params = cfg.lane.loss.get("params")
+        loss = LOSSES.build(cfg.lane.loss.name, **(loss_params.to_dict() if loss_params else {}))
+        model.compile(optimizer=optimizer, loss=loss, metrics=make_metrics(float(t.threshold)))
     model.summary(print_fn=log.info)
 
     runs = ensure_dir(cfg.path("paths.lane_runs_dir"))

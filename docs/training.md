@@ -36,6 +36,24 @@ tensorboard --logdir outputs/lane
 - Output: `outputs/lane/<run_name>-<timestamp>/` with `best.keras`, `last.keras`, `history.csv/json`,
   `config.yaml` (the exact resolved config of the run) and `tensorboard/`.
 
+## Cloud TPU
+
+The lane segmentation model supports TensorFlow `TPUStrategy` on a Cloud TPU VM. Create the VM with
+a TensorFlow PJRT runtime matching the VM's TPU generation and the TensorFlow version in that
+runtime (for example, `tpu-vm-tf-2.16.2-pjrt` on supported v5p/v5e/v6e machines). On the VM:
+
+```bash
+bash scripts/setup_venv.sh --tpu
+source venv/bin/activate
+python stages/train_lane.py --set lane.strategy=tpu
+```
+
+`--tpu` creates a virtual environment that can see the VM's system packages and deliberately does
+not pip-install or replace TensorFlow. If `venv` already exists without system-site-packages, remove
+that environment and recreate it with `--tpu`. Keep the global batch size divisible by the TPU
+replica count. The standard YOLO detector remains on CPU (`--set detection.train.device=cpu`) because
+this repository has no Ultralytics TPU trainer.
+
 ## Reproducibility
 
 Each lane run stores its resolved config. YOLO runs store their args in Ultralytics' `args.yaml`.

@@ -46,6 +46,35 @@ bash scripts/setup_venv.sh            # creates ./venv  (add --gpu for NVIDIA GP
 source venv/bin/activate
 ```
 
+### Google Cloud TPU (lane segmentation)
+
+The lane segmentation trainer can use a Cloud TPU through TensorFlow `TPUStrategy`. Create a
+single-host TPU VM with a TensorFlow PJRT runtime that matches the installed TensorFlow version
+(for example, `tpu-vm-tf-2.16.2-pjrt` for TPU v5p/v5e/v6e), then copy this edited checkout to the VM.
+Cloning the upstream GitHub repository alone will not include these local TPU changes unless you
+push them to a branch or fork first.
+The setup script keeps the VM-provided TPU TensorFlow runtime and installs the remaining project
+dependencies:
+
+```bash
+bash scripts/setup_venv.sh --tpu
+source venv/bin/activate
+python stages/train_lane.py --set lane.strategy=tpu
+```
+
+The default detector uses Ultralytics/PyTorch, and this repository does not include a TPU training
+backend for it. When running the complete pipeline on a TPU VM, YOLO therefore runs on the CPU and
+the lane segmentation model uses the TPU:
+
+```bash
+python main.py --set lane.strategy=tpu --set detection.train.device=cpu
+```
+
+Use a small dataset first. TPU support requires a Cloud TPU VM with a compatible TensorFlow runtime;
+it does not work on a regular VM or on the TPU hardware selection alone. See
+[`docs/training.md`](docs/training.md#cloud-tpu) for runtime and setup notes.
+The TPU execution path has not been run against a live Cloud TPU in this checkout.
+
 ## Download the Waymo Open Perception Dataset
 
 The pipeline downloads Waymo Open Dataset **Perception v2** Parquet files from Google Cloud

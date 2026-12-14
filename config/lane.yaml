@@ -7,6 +7,7 @@
 
 lane:
   run_name: lane_seg
+  strategy: default          # default | tpu; tpu requires a Cloud TPU VM TensorFlow runtime
 
   # Waymo CameraSegmentation semantic ids merged into the "lane" mask.
   # 21 = LANE_MARKER, 22 = ROAD_MARKER, 20 = ROAD (add it for drivable area).

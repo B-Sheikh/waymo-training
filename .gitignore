@@ -13,7 +13,7 @@ venv/
 .venv/
 
 # Data & outputs (large — never commit)
-data/
+/data/
 outputs/
 runs/
 *.parquet
